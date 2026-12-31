@@ -17,7 +17,7 @@ Sans argument, Plume démarre près de l'horloge et attend le raccourci.
 
 Commandes :
   plume --transcrire FICHIER.wav [options]   transcrit un fichier
-      --modele NOM          large-v3-turbo, large-v3, medium, small, base, tiny ou chemin .bin
+      --modele NOM          parakeet, large-v3-turbo, large-v3, medium, small, base, tiny ou chemin .bin
       --processeur          n'utilise pas la carte graphique
       --temps-reel          simule une dictée en direct (mesure le délai après l'arrêt)
       --precision N         1 (rapide) à 8 (soigné)
@@ -128,8 +128,8 @@ fn transcribe(_args: &[String]) -> Result<()> {
 #[cfg(feature = "moteur")]
 fn transcribe(args: &[String]) -> Result<()> {
     use plume_core::audio_file;
-    use plume_core::engine::{Engine, EngineSettings};
-    use plume_core::pipeline::{EngineEvent, EngineHandle, Transcriber};
+    use plume_core::engine::{self, EngineSettings};
+    use plume_core::pipeline::{EngineEvent, EngineHandle};
     use plume_core::segmenter::SegmenterConfig;
     use plume_core::text::{self, Corrections};
     use std::sync::{Arc, mpsc};
@@ -163,7 +163,7 @@ fn transcribe(args: &[String]) -> Result<()> {
     let (ready_tx, ready_rx) = mpsc::channel();
     let t_load = Instant::now();
     let engine = EngineHandle::spawn(
-        Box::new(move || Engine::load(&settings).map(|e| Box::new(e) as Box<dyn Transcriber>)),
+        Box::new(move || engine::load(&settings)),
         Arc::new(move |e| {
             let _ = ready_tx.send(e);
         }),
@@ -177,8 +177,12 @@ fn transcribe(args: &[String]) -> Result<()> {
     };
     eprintln!("modèle {} prêt sur {} en {:.1} s", source.label(), backend, t_load.elapsed().as_secs_f32());
 
-    let mut d =
-        engine.start(audio.sample_rate, cfg.transcription.vocabulaire.clone(), SegmenterConfig::default(), None);
+    let mut d = engine.start(
+        audio.sample_rate,
+        cfg.transcription.vocabulaire.clone(),
+        SegmenterConfig::for_model(&cfg.transcription.modele),
+        None,
+    );
     let block = (audio.sample_rate / 100) as usize; // 10 ms, comme un micro
     let t0 = Instant::now();
     for (i, b) in audio.samples.chunks(block).enumerate() {

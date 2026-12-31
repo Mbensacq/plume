@@ -64,11 +64,19 @@ pub enum Event {
     Menu(MenuCommand),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MenuCommand {
     CopyLast,
+    /// Change un réglage de `plume.toml` : section, clé, valeur.
+    Set(&'static str, &'static str, SettingValue),
     Reload,
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingValue {
+    Text(String),
+    Flag(bool),
 }
 
 /// Rattache la sortie à la console qui a lancé Plume (commandes en ligne).
@@ -156,8 +164,7 @@ pub fn run(at_startup: bool) -> i32 {
         download: None,
         flash: None,
         balloons: Vec::new(),
-        indicator: cfg.interface.indicateur,
-        position: cfg.interface.position,
+        settings: cfg.clone(),
     };
     let ui = match ui::create(initial, tx.clone(), paths.config(), paths.root().to_path_buf()) {
         Ok(ui) => ui,

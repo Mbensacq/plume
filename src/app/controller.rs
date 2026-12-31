@@ -5,7 +5,7 @@ use super::audio::{self, Capture};
 use super::hooks::{HookHandle, HookSettings};
 use super::output::{self, Delivered};
 use super::ui::{Phase, Tone, UiHandle};
-use super::{Event, MenuCommand};
+use super::{Event, MenuCommand, SettingValue};
 use plume_core::config::{Config, OutputConfig, TranscriptionConfig};
 use plume_core::paths::Paths;
 use plume_core::pipeline::{Dictation, EngineEvent, EngineHandle, Loader, PendingDictation};
@@ -163,7 +163,21 @@ impl Controller {
                     }
                 }
             }
-            Event::Menu(MenuCommand::Reload) => self.reload(),
+            Event::Menu(MenuCommand::Set(section, key, value)) => {
+                let path = self.paths.config();
+                let saved = match value {
+                    SettingValue::Text(v) => Config::save(&path, section, key, v),
+                    SettingValue::Flag(v) => Config::save(&path, section, key, v),
+                };
+                match saved {
+                    Ok(()) => self.reload("Réglage enregistré"),
+                    Err(e) => {
+                        log::error!("{e}");
+                        self.ui.notify("Réglages de Plume", e, true);
+                    }
+                }
+            }
+            Event::Menu(MenuCommand::Reload) => self.reload("Réglages rechargés"),
             Event::Menu(MenuCommand::Quit) => {
                 if self.recording.is_some() {
                     self.cancel();
@@ -191,7 +205,7 @@ impl Controller {
         let dictation = self.engine.start(
             capture.sample_rate,
             cfg.transcription.vocabulaire.clone(),
-            SegmenterConfig::default(),
+            SegmenterConfig::for_model(&cfg.transcription.modele),
             Some(Box::new(move |t: &str| {
                 // Sauvegarde au fil de l'eau : rien n'est perdu si Plume s'arrête.
                 let _ = fs::write(&progress_path, t);
@@ -293,7 +307,7 @@ impl Controller {
         }
     }
 
-    fn reload(&mut self) {
+    fn reload(&mut self, done: &str) {
         let old = self.config();
         let (new, warnings) = Config::reload(&self.paths.config(), &old);
         let hotkey = new.hotkey();
@@ -301,21 +315,19 @@ impl Controller {
             .update(HookSettings { hotkey: hotkey.clone(), cancel_with_escape: new.raccourci.annuler_avec_echap });
         self.machine.set_mode(new.raccourci.mode, Duration::from_millis(new.raccourci.appui_long_ms));
         let engine_changed = engine_settings_changed(&old.transcription, &new.transcription);
-        let (indicator, position) = (new.interface.indicateur, new.interface.position);
         super::startup::sync(new.divers.lancer_au_demarrage);
         if let Ok(mut c) = self.cfg.lock() {
-            *c = new;
+            *c = new.clone();
         }
         if engine_changed {
             self.engine.reload();
         }
         self.ui.update(|s| {
             s.hotkey = hotkey.label();
-            s.indicator = indicator;
-            s.position = position;
+            s.settings = new;
         });
         if warnings.is_empty() {
-            self.ui.flash("Réglages rechargés", Tone::Info);
+            self.ui.flash(done, Tone::Info);
         } else {
             self.ui.notify("Réglages de Plume", warnings.join("\n"), true);
         }
@@ -421,9 +433,8 @@ fn append_history(paths: &Paths, text: &str) {
 #[cfg(feature = "moteur")]
 fn make_loader(cfg: Arc<Mutex<Config>>, paths: Paths, tx: Sender<Event>) -> Loader {
     use anyhow::bail;
-    use plume_core::engine::{Engine, EngineSettings};
+    use plume_core::engine::{self, EngineSettings};
     use plume_core::models::{self, ModelSource};
-    use plume_core::pipeline::Transcriber;
 
     Box::new(move || {
         let cfg = cfg.lock().map(|c| c.clone()).unwrap_or_default();
@@ -458,7 +469,7 @@ fn make_loader(cfg: Arc<Mutex<Config>>, paths: Paths, tx: Sender<Event>) -> Load
             beam_size: cfg.beam_size(),
             threads: cfg.transcription.threads,
         };
-        Engine::load(&settings).map(|e| Box::new(e) as Box<dyn Transcriber>)
+        engine::load(&settings)
     })
 }
 

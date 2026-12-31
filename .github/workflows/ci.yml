@@ -41,6 +41,8 @@ jobs:
       GGML_NATIVE: "OFF"
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true # whisper.cpp
       - name: Le tag correspond à la version de Cargo.toml
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -57,26 +59,34 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: avx2
-      - name: Modèle de test (tiny) en cache
+      - name: Modèles de test (Whisper tiny et Parakeet) en cache
         uses: actions/cache@v6
         with:
           path: ci-modeles
-          key: whisper-ggml-tiny-v1
+          key: modeles-tiny-parakeet-v1
       - name: Format
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --release --all-targets -- -D warnings
-      - name: Télécharger le modèle de test
+      - name: Télécharger les modèles de test
         run: |
           mkdir -p ci-modeles
           if [ ! -f ci-modeles/ggml-tiny.bin ]; then
             curl -fsSL --retry 3 -o ci-modeles/ggml-tiny.bin \
               https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin
           fi
+          if [ ! -f ci-modeles/ggml-parakeet-tdt-0.6b-v3-q8_0.bin ]; then
+            curl -fsSL --retry 3 -o ci-modeles/ggml-parakeet-tdt-0.6b-v3-q8_0.bin \
+              https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+          fi
       - name: Tests (dont le test de bout en bout en français)
         env:
           PLUME_TEST_MODELE: ${{ github.workspace }}/ci-modeles/ggml-tiny.bin
         run: cargo test --release
+      - name: Test de bout en bout avec Parakeet (modèle par défaut)
+        env:
+          PLUME_TEST_MODELE: ${{ github.workspace }}/ci-modeles/ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+        run: cargo test --release --test e2e
 
   windows:
     name: Windows (${{ matrix.variant }})
@@ -105,6 +115,8 @@ jobs:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true # whisper.cpp
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -128,11 +140,11 @@ jobs:
       # Le code de src/app/ n'existe que pour Windows : c'est ici qu'il est analysé.
       - name: Clippy (code Windows)
         run: cargo clippy --release --no-default-features --features ${{ matrix.features }} --all-targets -- -D warnings
-      - name: Modèle de test (tiny) en cache
+      - name: Modèles de test (Whisper tiny et Parakeet) en cache
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/plume-ci/modeles
-          key: whisper-ggml-tiny-win-v1
+          key: modeles-tiny-parakeet-win-v1
       - name: Tests unitaires
         run: cargo test --release --no-default-features --features ${{ matrix.features }} --lib --bins
       - name: Essai réel de plume.exe (téléchargement + transcription en français)
@@ -155,10 +167,12 @@ jobs:
             return "$o"
           }
           Write-Host (Invoke-Plume @("--version"))
-          Invoke-Plume @("--telecharger-modele", "tiny") | Out-Null
-          $text = Invoke-Plume @("--transcrire", "tests\data\librivox-fr-12s.wav", "--modele", "tiny", "--precision", "1")
-          Write-Host "Texte : $text"
-          if ($text -notmatch "chapitre") { throw "transcription inattendue" }
+          foreach ($model in "parakeet", "tiny") {
+            Invoke-Plume @("--telecharger-modele", $model) | Out-Null
+            $text = Invoke-Plume @("--transcrire", "tests\data\librivox-fr-12s.wav", "--modele", $model, "--precision", "1")
+            Write-Host "Texte ($model) : $text"
+            if ($text -notmatch "chapitre") { throw "transcription inattendue avec $model" }
+          }
       - name: Préparer l'exécutable
         shell: pwsh
         run: |

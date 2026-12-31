@@ -47,6 +47,15 @@ pub fn is_hallucination(segment: &str) -> bool {
     hallucination_re().is_match(segment)
 }
 
+/// Vrai si Parakeet n'a entendu que du bruit ou une syllabe : il écrit alors un
+/// petit mot anglais, ou des lettres d'un autre alphabet.
+pub fn is_parakeet_noise(chunk: &str) -> bool {
+    let words = chunk.to_lowercase();
+    let words = words.trim_matches(|c: char| !c.is_alphanumeric());
+    matches!(words, "yeah" | "oh, yeah" | "oh yeah" | "mm-hmm" | "mm" | "mhm" | "uh-huh" | "uh" | "um" | "you" | "so")
+        || chunk.chars().any(|c| matches!(c, '\u{370}'..='\u{52f}'))
+}
+
 /// Nettoie le texte d'un morceau (avant assemblage).
 pub fn clean_chunk(raw: &str) -> String {
     let s = collapse_spaces(raw);
@@ -397,6 +406,16 @@ mod tests {
         assert!(is_hallucination("Merci d'avoir regardé cette vidéo !"));
         assert!(is_hallucination("♪ ♪"));
         assert!(!is_hallucination("Merci pour ton aide."));
+    }
+
+    #[test]
+    fn parakeet_noise_is_only_whole_chunks() {
+        for noise in [" Yeah.", "Mm-hmm.", " Ли", "Oh, yeah."] {
+            assert!(is_parakeet_noise(noise), "{noise}");
+        }
+        for speech in ["Oui.", "Okay.", "Ils ont chanté « Yeah ».", "So British !", ""] {
+            assert!(!is_parakeet_noise(speech), "{speech}");
+        }
     }
 
     #[test]

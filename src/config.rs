@@ -75,7 +75,7 @@ pub struct TranscriptionConfig {
 impl Default for TranscriptionConfig {
     fn default() -> Self {
         TranscriptionConfig {
-            modele: "large-v3-turbo".into(),
+            modele: "parakeet".into(),
             langue: "fr".into(),
             gpu: true,
             precision: 5,
@@ -216,8 +216,8 @@ impl Config {
             self.transcription.langue = "fr".into();
         }
         if self.transcription.modele.trim().is_empty() {
-            warnings.push("[transcription] modele vide ; \"large-v3-turbo\" utilisé".into());
             self.transcription.modele = TranscriptionConfig::default().modele;
+            warnings.push(format!("[transcription] modele vide ; \"{}\" utilisé", self.transcription.modele));
         }
         let kept = crate::text::vocabulary_within_budget(&self.transcription.vocabulaire).len();
         let total = self.transcription.vocabulaire.iter().filter(|w| !w.trim().is_empty()).count();
@@ -257,6 +257,25 @@ impl Config {
             Ok(result) => result,
             Err(e) => (current.clone(), vec![format!("{e} ; réglages précédents conservés")]),
         }
+    }
+
+    /// Change un seul réglage dans le fichier ; commentaires et mise en page
+    /// sont conservés.
+    pub fn save(path: &Path, section: &str, key: &str, value: impl Into<toml_edit::Value>) -> Result<(), String> {
+        let failed = |e: &dyn std::fmt::Display| format!("réglage non enregistré dans {} : {e}", path.display());
+        let bytes = fs::read(path).map_err(|e| failed(&e))?;
+        let mut doc: toml_edit::DocumentMut = decode(&bytes).parse().map_err(|_| failed(&"fichier illisible"))?;
+        let table = doc.entry(section).or_insert_with(toml_edit::table);
+        let table = table.as_table_like_mut().ok_or_else(|| failed(&format!("« {section} » n'est pas une section")))?;
+        let mut value: toml_edit::Value = value.into();
+        // Remplacer la valeur sur place garde les commentaires au-dessus et en fin de ligne.
+        if let Some(old) = table.get_mut(key).and_then(|i| i.as_value_mut()) {
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        } else {
+            table.insert(key, toml_edit::Item::Value(value));
+        }
+        fs::write(path, doc.to_string()).map_err(|e| failed(&e))
     }
 
     fn read(path: &Path) -> Result<(Config, Vec<String>), String> {
@@ -553,7 +572,7 @@ mod tests {
         let (cfg, w) = Config::load_or_create(&path);
         assert!(w.is_empty());
         assert!(path.exists());
-        assert_eq!(cfg.transcription.modele, "large-v3-turbo");
+        assert_eq!(cfg.transcription.modele, "parakeet");
         // Un BOM (éditeurs Windows) ne doit pas gêner.
         fs::write(&path, format!("\u{feff}{DEFAULT_CONFIG_TOML}")).unwrap();
         let (_, w) = Config::load_or_create(&path);
@@ -577,6 +596,35 @@ mod tests {
             assert!(w.is_empty(), "{w:?}");
             assert_eq!(cfg, expected);
         }
+    }
+
+    #[test]
+    fn save_changes_one_setting_and_nothing_else() {
+        let dir = std::env::temp_dir().join("plume-test-config-save");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plume.toml");
+        fs::write(&path, DEFAULT_CONFIG_TOML).unwrap();
+        Config::save(&path, "transcription", "modele", "small").unwrap();
+        Config::save(&path, "divers", "lancer_au_demarrage", false).unwrap();
+        let expected = DEFAULT_CONFIG_TOML
+            .replace("modele = \"parakeet\"", "modele = \"small\"")
+            .replace("lancer_au_demarrage = true", "lancer_au_demarrage = false");
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        // Section et clé absentes, commentaire en fin de ligne.
+        fs::write(&path, "[sortie]\nmode = \"coller\" # au curseur\n").unwrap();
+        Config::save(&path, "sortie", "mode", "taper").unwrap();
+        Config::save(&path, "audio", "micro", "Yeti \"X\"").unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("[sortie]\nmode = \"taper\" # au curseur\n"), "{text}");
+        assert_eq!(Config::parse(&text).0.audio.micro, "Yeti \"X\"");
+
+        // Un fichier illisible n'est jamais réécrit.
+        fs::write(&path, "[sortie\n").unwrap();
+        assert!(Config::save(&path, "sortie", "mode", "taper").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[sortie\n");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

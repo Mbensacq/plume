@@ -6,8 +6,9 @@
 //! rafraîchissement par message.
 
 use super::win::{fill_wide, open_text_file, shell_open, wide};
-use super::{Event, MenuCommand};
-use plume_core::config::IndicatorPosition;
+use super::{Event, MenuCommand, SettingValue};
+use plume_core::config::{Config, IndicatorPosition, OutputMode};
+use plume_core::models;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
@@ -30,13 +31,14 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, HICON,
-    HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CXSMICON, SPI_GETWORKAREA, SW_HIDE, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow,
-    SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_CLOSE,
-    WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP,
+    DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow, GetMessageW, GetSystemMetrics, HICON, HMENU,
+    HWND_TOPMOST, ICONINFO, IDC_ARROW, KillTimer, LoadCursorW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR,
+    MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, SM_CXSMICON,
+    SPI_GETWORKAREA, SW_HIDE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    TrackPopupMenu, TranslateMessage, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONUP, WM_NULL,
+    WM_PAINT, WM_RBUTTONUP, WM_TIMER, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP,
 };
 
 const WM_APP_REFRESH: u32 = 0x8000 + 1;
@@ -48,6 +50,17 @@ const ID_OPEN_SETTINGS: usize = 11;
 const ID_RELOAD: usize = 12;
 const ID_OPEN_FOLDER: usize = 13;
 const ID_QUIT: usize = 14;
+const ID_STARTUP: usize = 15;
+/// Premier identifiant de chaque sous-menu ; les choix suivent dans l'ordre.
+const ID_MODELS: usize = 100;
+const ID_OUTPUTS: usize = 200;
+const ID_MICS: usize = 300;
+/// Manières d'écrire le texte : libellé et valeur dans `plume.toml`.
+const OUTPUTS: [(&str, &str, OutputMode); 3] = [
+    ("Coller au curseur (conseillé)", "coller", OutputMode::Paste),
+    ("Taper lettre par lettre (jeux, applications qui refusent le collage)", "taper", OutputMode::Type),
+    ("Copier seulement", "presse-papiers", OutputMode::Clipboard),
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -91,8 +104,7 @@ pub struct UiState {
     pub flash: Option<Flash>,
     /// Notifications en attente d'affichage, dans l'ordre d'arrivée.
     pub balloons: Vec<Balloon>,
-    pub indicator: bool,
-    pub position: IndicatorPosition,
+    pub settings: Config,
 }
 
 struct Shared {
@@ -464,7 +476,7 @@ fn overlay_text(s: &UiState) -> Option<(String, u32)> {
         };
         return Some((f.text.clone(), dot));
     }
-    if !s.indicator {
+    if !s.settings.interface.indicateur {
         return None;
     }
     match s.phase {
@@ -524,7 +536,7 @@ fn update_overlay(ui: &Shared, s: &UiState) {
             SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut work as *mut RECT).cast(), 0);
         }
         let x = work.left + (work.right - work.left - w) / 2;
-        let y = match s.position {
+        let y = match s.settings.interface.position {
             IndicatorPosition::Bas => work.bottom - h - px(48),
             IndicatorPosition::Haut => work.top + px(24),
         };
@@ -616,33 +628,79 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpa
 
 // ───────────────────────────── Menu et messages ─────────────────────────────
 
+/// Ajoute une ligne au menu, cochée ou non.
+///
+/// # Safety
+/// `menu` doit être un menu valide.
+unsafe fn add_item(menu: HMENU, id: usize, label: &str, checked: bool) {
+    // « & » soulignerait la lettre suivante : on le double.
+    let label = wide(&label.replace('&', "&&"));
+    // SAFETY: Windows copie le libellé pendant l'appel.
+    unsafe {
+        AppendMenuW(menu, MF_STRING | if checked { MF_CHECKED } else { 0 }, id, label.as_ptr());
+    }
+}
+
+/// Ajoute un sous-menu dont une ligne est cochée ; `first` identifie la première.
+///
+/// # Safety
+/// `menu` doit être un menu valide ; il devient propriétaire du sous-menu.
+unsafe fn add_choices(menu: HMENU, title: &str, first: usize, choices: &[(String, bool)]) {
+    // SAFETY: le sous-menu est rattaché à `menu`, qui le détruira avec lui.
+    unsafe {
+        let sub = CreatePopupMenu();
+        for (i, (label, checked)) in choices.iter().enumerate() {
+            add_item(sub, first + i, label, *checked);
+        }
+        let title = wide(title);
+        AppendMenuW(menu, MF_POPUP, sub as usize, title.as_ptr());
+    }
+}
+
 fn show_menu(hwnd: HWND) {
     let Some(ui) = UI.get() else { return };
-    let (status, hotkey) = match ui.state.lock() {
-        Ok(s) => (tooltip(&s), s.hotkey.clone()),
+    let (status, hotkey, cfg) = match ui.state.lock() {
+        Ok(s) => (tooltip(&s), s.hotkey.clone(), s.settings.clone()),
         Err(_) => return,
     };
-    // SAFETY: menu contextuel Win32 standard, détruit après usage.
+    let model = models::find(&cfg.transcription.modele);
+    let model_choices: Vec<(String, bool)> = models::CATALOG
+        .iter()
+        .map(|m| (format!("{} — {} ({} Mo)", m.name, m.about, m.size_bytes / 1_000_000), model == Some(m)))
+        .collect();
+    let output_choices = OUTPUTS.map(|(label, _, mode)| (label.to_string(), cfg.sortie.mode == mode));
+    // Première ligne : micro par défaut (réglage vide).
+    let wanted = cfg.audio.micro.trim().to_lowercase();
+    let mics: Vec<String> = std::iter::once(String::new()).chain(super::audio::list_inputs()).collect();
+    let used = if wanted.is_empty() { Some(0) } else { mics.iter().position(|m| m.to_lowercase().contains(&wanted)) };
+    let mic_choices: Vec<(String, bool)> = mics
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (if i == 0 { "Micro par défaut de Windows".into() } else { m.clone() }, used == Some(i)))
+        .collect();
+    let startup = cfg.divers.lancer_au_demarrage;
+
+    // SAFETY: menu contextuel Win32 standard, détruit après usage (sous-menus compris).
     let cmd = unsafe {
         let menu = CreatePopupMenu();
         let header = wide(&format!("Plume {}  ·  {}", plume_core::VERSION, status.trim_start_matches("Plume — ")));
         let shortcut = wide(&format!("Raccourci : {hotkey}"));
-        let items = [
-            (ID_COPY_LAST, "Copier la dernière dictée"),
-            (ID_OPEN_SETTINGS, "Ouvrir les réglages"),
-            (ID_RELOAD, "Recharger les réglages"),
-            (ID_OPEN_FOLDER, "Ouvrir le dossier de Plume"),
-        ];
+        let separator = || AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, header.as_ptr());
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, shortcut.as_ptr());
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        let labels: Vec<Vec<u16>> = items.iter().map(|(_, l)| wide(l)).collect();
-        for ((id, _), label) in items.iter().zip(&labels) {
-            AppendMenuW(menu, MF_STRING, *id, label.as_ptr());
-        }
-        AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-        let quit = wide("Quitter Plume");
-        AppendMenuW(menu, MF_STRING, ID_QUIT, quit.as_ptr());
+        separator();
+        add_item(menu, ID_COPY_LAST, "Copier la dernière dictée", false);
+        separator();
+        add_choices(menu, "Modèle", ID_MODELS, &model_choices);
+        add_choices(menu, "Micro", ID_MICS, &mic_choices);
+        add_choices(menu, "Écriture du texte", ID_OUTPUTS, &output_choices);
+        add_item(menu, ID_STARTUP, "Lancer avec Windows", startup);
+        separator();
+        add_item(menu, ID_OPEN_SETTINGS, "Tous les réglages (raccourci, vocabulaire, corrections…)", false);
+        add_item(menu, ID_RELOAD, "Recharger les réglages", false);
+        add_item(menu, ID_OPEN_FOLDER, "Ouvrir le dossier de Plume", false);
+        separator();
+        add_item(menu, ID_QUIT, "Quitter Plume", false);
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         // Nécessaire pour que le menu se ferme quand on clique ailleurs.
@@ -663,6 +721,7 @@ fn show_menu(hwnd: HWND) {
     let send = |c: MenuCommand| {
         let _ = ui.tx.send(Event::Menu(c));
     };
+    let set = |section, key, value: &str| send(MenuCommand::Set(section, key, SettingValue::Text(value.to_string())));
     match cmd {
         ID_COPY_LAST => send(MenuCommand::CopyLast),
         ID_OPEN_SETTINGS => open_text_file(&ui.config_path),
@@ -670,7 +729,23 @@ fn show_menu(hwnd: HWND) {
         ID_OPEN_FOLDER => {
             shell_open(&ui.root);
         }
+        ID_STARTUP => send(MenuCommand::Set("divers", "lancer_au_demarrage", SettingValue::Flag(!startup))),
         ID_QUIT => send(MenuCommand::Quit),
+        id if id >= ID_MICS => {
+            if let Some(m) = mics.get(id - ID_MICS) {
+                set("audio", "micro", m);
+            }
+        }
+        id if id >= ID_OUTPUTS => {
+            if let Some((_, value, _)) = OUTPUTS.get(id - ID_OUTPUTS) {
+                set("sortie", "mode", value);
+            }
+        }
+        id if id >= ID_MODELS => {
+            if let Some(m) = models::CATALOG.get(id - ID_MODELS) {
+                set("transcription", "modele", m.name);
+            }
+        }
         _ => {}
     }
 }

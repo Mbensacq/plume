@@ -20,7 +20,7 @@ fn device_name(d: &cpal::Device) -> String {
     d.description().map(|desc| desc.name().to_string()).unwrap_or_else(|_| d.to_string())
 }
 
-/// Micros disponibles (pour les messages d'erreur).
+/// Micros disponibles (menu et messages d'erreur).
 pub fn list_inputs() -> Vec<String> {
     cpal::default_host().input_devices().map(|it| it.map(|d| device_name(&d)).collect()).unwrap_or_default()
 }

@@ -1,6 +1,6 @@
-//! Modèles Whisper : où les trouver, comment les télécharger.
+//! Modèles de transcription : où les trouver, comment les télécharger.
 //!
-//! Les fichiers viennent du dépôt officiel de whisper.cpp sur Hugging Face.
+//! Les fichiers viennent des dépôts officiels de whisper.cpp sur Hugging Face.
 //! Le téléchargement se fait dans un fichier `.part`, renommé seulement une fois
 //! complet : un téléchargement interrompu ne laisse jamais de modèle abîmé.
 
@@ -10,28 +10,82 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+const WHISPER: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+const PARAKEET: &str = "https://huggingface.co/ggml-org/parakeet-GGUF/resolve/main";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModelInfo {
     pub name: &'static str,
     pub file: &'static str,
+    /// Dossier de téléchargement.
+    pub base_url: &'static str,
     pub size_bytes: u64,
+    /// Quand le choisir (affiché dans le menu).
+    pub about: &'static str,
 }
 
 /// Modèles connus (tailles vérifiées sur Hugging Face).
 pub const CATALOG: &[ModelInfo] = &[
-    ModelInfo { name: "large-v3-turbo", file: "ggml-large-v3-turbo-q8_0.bin", size_bytes: 874_188_075 },
-    ModelInfo { name: "large-v3", file: "ggml-large-v3.bin", size_bytes: 3_095_033_483 },
-    ModelInfo { name: "medium", file: "ggml-medium-q8_0.bin", size_bytes: 823_369_779 },
-    ModelInfo { name: "small", file: "ggml-small-q8_0.bin", size_bytes: 264_464_607 },
-    ModelInfo { name: "base", file: "ggml-base.bin", size_bytes: 147_951_465 },
-    ModelInfo { name: "tiny", file: "ggml-tiny.bin", size_bytes: 77_691_713 },
+    ModelInfo {
+        name: "parakeet",
+        file: "ggml-parakeet-tdt-0.6b-v3-q8_0.bin",
+        base_url: PARAKEET,
+        size_bytes: 668_757_119,
+        about: "le plus rapide, conseillé",
+    },
+    ModelInfo {
+        name: "large-v3-turbo",
+        file: "ggml-large-v3-turbo-q8_0.bin",
+        base_url: WHISPER,
+        size_bytes: 874_188_075,
+        about: "accepte le vocabulaire ; carte graphique conseillée",
+    },
+    ModelInfo {
+        name: "large-v3",
+        file: "ggml-large-v3.bin",
+        base_url: WHISPER,
+        size_bytes: 3_095_033_483,
+        about: "lent ; carte graphique indispensable",
+    },
+    ModelInfo {
+        name: "medium",
+        file: "ggml-medium-q8_0.bin",
+        base_url: WHISPER,
+        size_bytes: 823_369_779,
+        about: "lent sur processeur",
+    },
+    ModelInfo {
+        name: "small",
+        file: "ggml-small-q8_0.bin",
+        base_url: WHISPER,
+        size_bytes: 264_464_607,
+        about: "léger, moins précis",
+    },
+    ModelInfo {
+        name: "base",
+        file: "ggml-base.bin",
+        base_url: WHISPER,
+        size_bytes: 147_951_465,
+        about: "très léger, approximatif",
+    },
+    ModelInfo {
+        name: "tiny",
+        file: "ggml-tiny.bin",
+        base_url: WHISPER,
+        size_bytes: 77_691_713,
+        about: "pour les essais",
+    },
 ];
 
 pub fn find(name: &str) -> Option<&'static ModelInfo> {
     let n = name.trim().to_lowercase();
     CATALOG.iter().find(|m| m.name == n || m.file == n)
+}
+
+/// Vrai pour un modèle Parakeet, désigné par son nom ou par son fichier (dont le
+/// nom doit contenir « parakeet »). Les autres sont des modèles Whisper.
+pub fn is_parakeet(model: &str) -> bool {
+    model.rsplit(['/', '\\']).next().is_some_and(|file| file.to_lowercase().contains("parakeet"))
 }
 
 /// Où se trouve (ou se trouvera) le modèle demandé dans la config : un nom du
@@ -93,7 +147,7 @@ pub fn http_agent() -> ureq::Agent {
 /// Télécharge `info` dans `dest`. `progress(reçus, total)` est appelé
 /// régulièrement (à peu près tous les pourcents).
 pub fn download(info: &ModelInfo, dest: &Path, mut progress: impl FnMut(u64, u64)) -> Result<()> {
-    let url = format!("{BASE_URL}/{}", info.file);
+    let url = format!("{}/{}", info.base_url, info.file);
     download_url(&url, dest, Some(info.size_bytes), &mut progress)
 }
 
@@ -239,6 +293,14 @@ mod tests {
         assert!(matches!(s, ModelSource::File(_)));
         let e = ModelSource::resolve("gigantesque", dir).unwrap_err().to_string();
         assert!(e.contains("large-v3-turbo"), "{e}");
+    }
+
+    #[test]
+    fn parakeet_models_are_recognised_by_name() {
+        assert!(is_parakeet("Parakeet"));
+        assert!(is_parakeet("D:\\modeles\\ggml-parakeet-tdt-0.6b-v3-q8_0.bin"));
+        assert!(!is_parakeet("large-v3-turbo"));
+        assert!(!is_parakeet("/parakeet/ggml-small-q8_0.bin"));
     }
 
     #[test]

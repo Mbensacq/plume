@@ -6,8 +6,10 @@
 //! - [`resample`] : conversion du son du micro vers 16 kHz (format de Whisper).
 //! - [`segmenter`] : découpage de la parole aux pauses, pendant l'enregistrement.
 //! - [`text`] : nettoyage du texte (hallucinations, répétitions, corrections).
+//! - [`nombres`] : nombres dictés écrits en chiffres.
 //! - [`pipeline`] : une dictée complète, du son au texte final.
 //! - [`engine`] : le moteur Whisper (whisper.cpp).
+//! - [`parakeet`] : le moteur Parakeet (whisper.cpp aussi), bien plus rapide.
 //! - [`models`] : catalogue et téléchargement des modèles.
 
 pub mod audio_file;
@@ -17,6 +19,9 @@ pub mod engine;
 pub mod hotkey;
 pub mod logging;
 pub mod models;
+pub mod nombres;
+#[cfg(feature = "moteur")]
+pub mod parakeet;
 pub mod paths;
 pub mod pipeline;
 pub mod resample;

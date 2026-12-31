@@ -4,6 +4,9 @@
 //! processeur), puis « chauffé » pour que la première dictée soit aussi rapide
 //! que les suivantes.
 
+use crate::models::is_parakeet;
+use crate::parakeet::Parakeet;
+use crate::pipeline::Transcriber;
 use crate::text;
 use anyhow::{Context, Result, anyhow};
 use std::path::PathBuf;
@@ -41,6 +44,16 @@ pub struct Transcript {
 }
 
 static LOGGING: Once = Once::new();
+
+/// Charge le moteur qui correspond au modèle demandé. Un modèle Parakeet se
+/// reconnaît au nom de son fichier, ceux du catalogue compris.
+pub fn load(settings: &EngineSettings) -> Result<Box<dyn Transcriber>> {
+    if is_parakeet(&settings.model_path.to_string_lossy()) {
+        Ok(Box::new(Parakeet::load(settings)?))
+    } else {
+        Ok(Box::new(Engine::load(settings)?))
+    }
+}
 
 impl Engine {
     pub fn load(settings: &EngineSettings) -> Result<Engine> {
@@ -176,11 +189,14 @@ impl Engine {
     /// Un premier passage court : initialise la carte graphique (compilation des
     /// shaders Vulkan, allocations) avant la première vraie dictée.
     fn warm_up(&mut self) -> Result<()> {
-        let n = crate::SAMPLE_RATE as usize;
-        let tone: Vec<f32> =
-            (0..n).map(|i| 0.01 * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / n as f32).sin()).collect();
-        self.transcribe(&tone, "").map(|_| ())
+        self.transcribe(&warm_up_tone(), "").map(|_| ())
     }
+}
+
+/// Une seconde de son faible, pour le premier passage du moteur.
+pub(crate) fn warm_up_tone() -> Vec<f32> {
+    let n = crate::SAMPLE_RATE as usize;
+    (0..n).map(|i| 0.01 * (2.0 * std::f32::consts::PI * 220.0 * i as f32 / n as f32).sin()).collect()
 }
 
 /// Version de whisper.cpp, jeux d'instructions utilisés (AVX2…) et carte
@@ -224,7 +240,7 @@ pub fn gpu_device() -> Option<String> {
     }
 }
 
-fn thread_count(setting: u32) -> i32 {
+pub(crate) fn thread_count(setting: u32) -> i32 {
     if setting > 0 {
         return setting as i32;
     }

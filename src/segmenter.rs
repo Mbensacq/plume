@@ -56,6 +56,19 @@ impl Default for SegmenterConfig {
     }
 }
 
+impl SegmenterConfig {
+    /// Réglages adaptés au modèle. Raccourcir les silences aide Whisper mais
+    /// trouble Parakeet, qui peut alors passer à l'anglais en pleine phrase.
+    pub fn for_model(model: &str) -> SegmenterConfig {
+        let default = SegmenterConfig::default();
+        if crate::models::is_parakeet(model) {
+            SegmenterConfig { max_inner_silence_ms: default.max_chunk_ms, ..default }
+        } else {
+            default
+        }
+    }
+}
+
 /// Un morceau prêt à transcrire.
 #[derive(Debug, Clone)]
 pub struct Chunk {
