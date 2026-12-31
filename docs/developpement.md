@@ -49,9 +49,12 @@ Clone-le **dans le système de fichiers Linux** (`~/…`), pas sous `/mnt/c/…`
 sous `/mnt/c`, la compilation est plusieurs fois plus lente.
 
 ```bash
-git clone https://github.com/Mbensacq/plume.git ~/plume
+git clone --recurse-submodules https://github.com/Mbensacq/plume.git ~/plume
 cd ~/plume
 ```
+
+whisper.cpp est un sous-module git (`moteur-sys/whisper.cpp`). Dans un dépôt
+déjà cloné sans lui : `git submodule update --init`.
 
 Pour ouvrir le dossier dans VS Code sous Windows : `code .` depuis WSL
 (extension « WSL » de VS Code). L'extension **rust-analyzer** donne
@@ -279,6 +282,7 @@ automatique : pratique pour faire essayer une version avant de la diffuser.
 |---|---|
 | `Unable to find libclang` | `sudo apt install libclang-dev` |
 | `is cmake not installed?` / `failed to execute command: cmake` | `sudo apt install cmake` |
+| `CMakeLists.txt` introuvable dans `moteur-sys/whisper.cpp` | `git submodule update --init` |
 | Compilation très lente | Le dépôt est sous `/mnt/c` : clone-le dans `~/` |
 | Transcription très lente | Oubli de `--release` |
 | `failed to find tool "x86_64-w64-mingw32-gcc"` (vérification Windows) | `sudo apt install gcc-mingw-w64-x86-64` |

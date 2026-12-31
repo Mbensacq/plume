@@ -33,6 +33,8 @@ argument (Windows seulement), ou la ligne de commande (`src/cli.rs`) avec
 │   ├── resample.rs        micro (48 kHz…) → 16 kHz pour Whisper
 │   ├── segmenter.rs       découpage de la parole aux pauses, pendant l'écoute
 │   ├── engine.rs          moteur Whisper (carte graphique, repli processeur)
+│   ├── parakeet.rs        moteur Parakeet, par défaut
+│   ├── nombres.rs         nombres dictés écrits en chiffres (Parakeet)
 │   ├── pipeline.rs        une dictée : son → morceaux → moteur → texte assemblé
 │   ├── text.rs            amorce Whisper et nettoyage du texte
 │   ├── models.rs          catalogue et téléchargement des modèles
@@ -49,6 +51,7 @@ argument (Windows seulement), ou la ligne de commande (`src/cli.rs`) avec
 │       ├── startup.rs     lancement à l'ouverture de session (clé « Run »)
 │       ├── ui.rs          icône près de l'horloge, indicateur, menu
 │       └── win.rs         petits utilitaires Win32
+├── moteur-sys/          Liaison Rust vers whisper.cpp (sous-module git, version fixée)
 ├── tests/e2e.rs         Test de bout en bout sur un extrait LibriVox en français
 └── .github/workflows/ci.yml   Tests Linux, plume.exe Windows, Releases
 ```
@@ -122,8 +125,27 @@ Ces valeurs se modifient dans `impl Default for SegmenterConfig`. Pour mesurer
 l'effet d'un changement : `plume --transcrire fichier.wav --temps-reel` affiche
 le nombre de morceaux et le délai après l'arrêt.
 
+## Moteur Parakeet (`parakeet.rs`), par défaut
+
+- Même bibliothèque que Whisper (whisper.cpp ≥ 1.9), même gestion de la carte
+  graphique. `engine::load` choisit le moteur d'après le nom du modèle.
+- Ni amorce ni langue imposée : `vocabulaire`, `langue` et `precision` sont sans
+  effet. L'extrait de test du dépôt sert de garde-fou contre les passages en anglais.
+- Les silences ne sont **pas** resserrés (`SegmenterConfig::for_model`) : cela
+  faisait basculer le modèle en anglais au milieu d'une phrase.
+- `nombres.rs` écrit les nombres en chiffres à partir de 17, comme le fait Whisper.
+- Essayé et écarté : le Parakeet réentraîné sur du français (plus d'erreurs :
+  8,5 % contre 5,5 % sur 80 extraits), une amorce sonore en français, une
+  pénalité sur les mots anglais.
+
+`moteur-sys/` est la crate `whisper-rs-sys` 0.15 avec whisper.cpp 1.9.6 et
+l'interface de Parakeet ; elle remplace la version publiée (`[patch.crates-io]`).
+À supprimer quand la version publiée proposera Parakeet.
+
 ## Moteur Whisper (`engine.rs`)
 
+- Réduire la fenêtre d'écoute (`audio_ctx`) le rend 3 fois plus rapide mais triple
+  les erreurs (6,5 % → 18,6 % sur 13 phrases) : ne pas le faire.
 - **whisper.cpp** via la crate `whisper-rs`. Variantes de compilation :
   `moteur` (processeur), `vulkan` (toute carte graphique récente), `cuda`
   (NVIDIA, non distribuée).

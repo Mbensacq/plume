@@ -3,8 +3,9 @@
 Dictée vocale **100 % locale** pour Windows, écrite en Rust. Un raccourci
 clavier (ou souris) lance l'écoute ; le texte, ponctué, est **collé là où se
 trouve le curseur**, dans n'importe quelle application. La reconnaissance utilise
-Whisper d'OpenAI (via [whisper.cpp](https://github.com/ggml-org/whisper.cpp)),
-sur la carte graphique quand c'est possible. Rien ne quitte l'ordinateur.
+Parakeet de NVIDIA ou, au choix, Whisper d'OpenAI (tous deux via
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp)), sur la carte graphique
+quand c'est possible. Rien ne quitte l'ordinateur.
 
 - Transcription **pendant** que tu parles : à l'arrêt, il ne reste que la fin à traiter.
 - Un seul `plume.exe`, sans installation ; le modèle se télécharge au premier lancement.
@@ -27,8 +28,8 @@ sur la carte graphique quand c'est possible. Rien ne quitte l'ordinateur.
 3. Double-clic. Windows SmartScreen peut prévenir que l'éditeur est inconnu
    (le programme n'est pas signé) : « Informations complémentaires » puis
    « Exécuter quand même ».
-4. Au premier lancement, Plume télécharge le modèle (874 Mo pour
-   `large-v3-turbo`). L'avancement s'affiche à l'écran ; tu peux déjà dicter,
+4. Au premier lancement, Plume télécharge le modèle (669 Mo pour
+   `parakeet`). L'avancement s'affiche à l'écran ; tu peux déjà dicter,
    le texte arrivera dès que le modèle sera prêt.
 
 Plume se lance ensuite tout seul à l'ouverture de ta session Windows. Pour
@@ -43,9 +44,9 @@ Si Windows refuse de lancer Plume en signalant que `vulkan-1.dll` est
 introuvable (ordinateur sans pilote graphique : machine virtuelle, bureau à
 distance…), prends la variante `plume-windows-x64-cpu.exe`.
 
-Sur le processeur, choisis le modèle `small` dans `plume.toml` : mesuré sur
-4 cœurs, `large-v3-turbo` demande environ 2 s de calcul par seconde de parole
-(le texte prend du retard pendant que tu parles), `small` environ 0,6 s.
+Le modèle par défaut, `parakeet`, est rapide même sans carte graphique : mesuré
+sur 4 cœurs, environ 0,07 s de calcul par seconde de parole, contre plus de 2 s
+pour Whisper `large-v3-turbo`.
 
 ## Utilisation
 
@@ -54,7 +55,7 @@ Sur le processeur, choisis le modèle `small` dans `plume.toml` : mesuré sur
 | Appui **court** sur le raccourci | Démarre l'écoute ; un nouvel appui l'arrête |
 | Appui **long** (plus de 0,35 s) | Écoute tant que le raccourci est maintenu |
 | **Échap** pendant l'écoute | Annule : rien n'est écrit |
-| Clic sur l'icône | Menu : copier la dernière dictée, réglages, dossier, quitter |
+| Clic sur l'icône | Menu : copier la dernière dictée, choisir le modèle, le micro, la façon d'écrire le texte, le lancement avec Windows |
 
 Raccourci par défaut : **Ctrl + Alt + Espace**.
 
@@ -68,6 +69,9 @@ L'indicateur en bas de l'écran affiche « Écoute 0:12 » puis
 fenêtre.
 
 ## Réglages
+
+Le modèle, le micro, la façon d'écrire le texte et le lancement avec Windows se
+choisissent dans le menu de l'icône. Le reste se règle dans un fichier texte.
 
 Le fichier `plume.toml` est créé à côté de `plume.exe` au premier lancement,
 avec une explication pour chaque ligne. Après modification : clic sur l'icône,
@@ -85,11 +89,20 @@ restent pris en compte.
 | `[divers]` | Historique des dictées, mise à jour automatique, lancement à l'ouverture de session |
 | `[corrections]` | `"mot mal reconnu" = "correction"`, appliqué au texte final |
 
-Modèles disponibles : `large-v3-turbo` (conseillé), `large-v3` (le plus précis,
-3,1 Go), `medium`, `small`, `base`, `tiny`, ou le chemin d'un fichier `.bin`.
+Modèles disponibles : `parakeet` (conseillé), et les modèles Whisper
+`large-v3-turbo`, `large-v3` (3,1 Go), `medium`, `small`, `base`, `tiny`, ou le
+chemin d'un fichier `.bin`.
+
+| | Parakeet (par défaut) | Whisper `large-v3-turbo` |
+|---|---|---|
+| Vitesse sans carte graphique | Environ 14 fois plus rapide que la parole | Plus lent que la parole |
+| Erreurs (13 phrases françaises lues) | 5,3 % des mots | 6,5 % des mots |
+| Langue | Détectée toute seule, non réglable | Imposée par `langue` |
+| `vocabulaire` | Sans effet | Pris en compte |
+| `[corrections]` | Oui | Oui |
 
 Vocabulaire ou correction ? Un mot **mal reconnu** (Whisper entend autre
-chose) va dans `vocabulaire`. Un mot **bien reconnu mais mal écrit** (« git
+chose) va dans `vocabulaire`, avec un modèle Whisper. Un mot **bien reconnu mais mal écrit** (« git
 hub » au lieu de « GitHub ») va dans `[corrections]`, qui ne coûte rien en
 vitesse. Ne corrige jamais un vrai mot français : il serait remplacé partout.
 
@@ -118,6 +131,9 @@ n'est pas modifiable).
   fichiers qui s'y trouvaient. Les formats enrichis (texte mis en forme) ne
   sont restaurés qu'en texte simple. Les dictées apparaissent dans
   l'historique du presse-papiers de Windows (`Win + V`).
+- **Langue avec Parakeet** : il la détecte seul. Sur un très mauvais son, il peut
+  exceptionnellement écrire un passage en anglais ou en majuscules ; un mot isolé
+  très court (« et », « le ») peut ne rien donner. Whisper n'a pas ces défauts.
 - **Téléphone** : pas encore. Le cœur (`src/` hors `app/`) ne dépend pas de
   Windows pour pouvoir servir plus tard à une version Android.
 
@@ -148,7 +164,7 @@ Démarrage rapide sous WSL Ubuntu (prérequis détaillés dans
 [`docs/developpement.md`](docs/developpement.md)) :
 
 ```bash
-git clone https://github.com/Mbensacq/plume.git ~/plume && cd ~/plume
+git clone --recurse-submodules https://github.com/Mbensacq/plume.git ~/plume && cd ~/plume
 cargo test --release
 cargo run --release -- --transcrire tests/data/librivox-fr-12s.wav --modele tiny
 ```
@@ -157,4 +173,6 @@ cargo run --release -- --transcrire tests/data/librivox-fr-12s.wav --modele tiny
 
 Plume est distribué sous licence [MIT](LICENSE). Il s'appuie sur
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) et sur les modèles
-Whisper d'OpenAI, publiés eux aussi sous licence MIT.
+Whisper d'OpenAI, publiés eux aussi sous licence MIT, ainsi que sur le modèle
+[Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) de
+NVIDIA, sous licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.fr).
