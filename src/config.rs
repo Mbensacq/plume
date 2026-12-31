@@ -264,7 +264,8 @@ impl Config {
     pub fn save(path: &Path, section: &str, key: &str, value: impl Into<toml_edit::Value>) -> Result<(), String> {
         let failed = |e: &dyn std::fmt::Display| format!("réglage non enregistré dans {} : {e}", path.display());
         let bytes = fs::read(path).map_err(|e| failed(&e))?;
-        let mut doc: toml_edit::DocumentMut = decode(&bytes).parse().map_err(|_| failed(&"fichier illisible"))?;
+        let text = decode(&bytes);
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| failed(&"fichier illisible"))?;
         let table = doc.entry(section).or_insert_with(toml_edit::table);
         let table = table.as_table_like_mut().ok_or_else(|| failed(&format!("« {section} » n'est pas une section")))?;
         let mut value: toml_edit::Value = value.into();
@@ -275,7 +276,12 @@ impl Config {
         } else {
             table.insert(key, toml_edit::Item::Value(value));
         }
-        fs::write(path, doc.to_string()).map_err(|e| failed(&e))
+        // Fins de ligne d'origine (« \r\n » avec les éditeurs Windows).
+        let mut new = doc.to_string().replace("\r\n", "\n");
+        if text.contains("\r\n") {
+            new = new.replace('\n', "\r\n");
+        }
+        fs::write(path, new).map_err(|e| failed(&e))
     }
 
     fn read(path: &Path) -> Result<(Config, Vec<String>), String> {
@@ -611,6 +617,11 @@ mod tests {
             .replace("modele = \"parakeet\"", "modele = \"small\"")
             .replace("lancer_au_demarrage = true", "lancer_au_demarrage = false");
         assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+
+        // Fins de ligne Windows conservées.
+        fs::write(&path, "[sortie]\r\n# au curseur\r\nmode = \"coller\"\r\n").unwrap();
+        Config::save(&path, "sortie", "mode", "taper").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[sortie]\r\n# au curseur\r\nmode = \"taper\"\r\n");
 
         // Section et clé absentes, commentaire en fin de ligne.
         fs::write(&path, "[sortie]\nmode = \"coller\" # au curseur\n").unwrap();
