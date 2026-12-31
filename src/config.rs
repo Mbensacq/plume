@@ -219,9 +219,16 @@ impl Config {
             self.transcription.modele = TranscriptionConfig::default().modele;
             warnings.push(format!("[transcription] modele vide ; \"{}\" utilisé", self.transcription.modele));
         }
+        let has_vocabulary = self.transcription.vocabulaire.iter().any(|w| !w.trim().is_empty());
+        if has_vocabulary && crate::models::is_parakeet(&self.transcription.modele) {
+            warnings.push(
+                "[transcription] vocabulaire : sans effet avec Parakeet. Utilise [corrections], ou un modèle Whisper"
+                    .into(),
+            );
+        }
         let kept = crate::text::vocabulary_within_budget(&self.transcription.vocabulaire).len();
         let total = self.transcription.vocabulaire.iter().filter(|w| !w.trim().is_empty()).count();
-        if kept < total {
+        if kept < total && !crate::models::is_parakeet(&self.transcription.modele) {
             let ignored: Vec<&str> =
                 self.transcription.vocabulaire.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).skip(kept).collect();
             warnings.push(format!(
@@ -563,10 +570,20 @@ mod tests {
     #[test]
     fn overlong_vocabulary_is_reported() {
         let words: Vec<String> = (0..60).map(|i| format!("\"Terme{i:02}\"")).collect();
-        let (cfg, w) = Config::parse(&format!("[transcription]\nvocabulaire = [{}]\n", words.join(", ")));
+        let (cfg, w) =
+            Config::parse(&format!("[transcription]\nmodele = \"small\"\nvocabulaire = [{}]\n", words.join(", ")));
         assert_eq!(cfg.transcription.vocabulaire.len(), 60, "la liste est gardée telle quelle");
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].contains("Terme59"), "{}", w[0]);
+    }
+
+    #[test]
+    fn vocabulary_without_effect_is_reported() {
+        let (_, w) = Config::parse("[transcription]\nmodele = \"parakeet\"\nvocabulaire = [\"GitHub\"]\n");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].contains("sans effet avec Parakeet"), "{}", w[0]);
+        let (_, w) = Config::parse("[transcription]\nmodele = \"parakeet\"\nvocabulaire = []\n");
+        assert!(w.is_empty(), "{w:?}");
     }
 
     #[test]
