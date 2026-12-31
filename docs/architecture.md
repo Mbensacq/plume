@@ -138,6 +138,10 @@ le nombre de morceaux et le délai après l'arrêt.
   8,5 % contre 5,5 % sur 80 extraits), une amorce sonore en français, une
   pénalité sur les mots anglais.
 
+Pour mesurer la vitesse, utiliser l'exécutable de la CI : compilé sur place,
+whisper.cpp profite des instructions du processeur local (AVX-512, AMX) que
+`plume.exe` n'utilise pas.
+
 `moteur-sys/` est la crate `whisper-rs-sys` 0.15 avec whisper.cpp 1.9.6 et
 l'interface de Parakeet ; elle remplace la version publiée (`[patch.crates-io]`).
 À supprimer quand la version publiée proposera Parakeet.

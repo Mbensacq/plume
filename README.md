@@ -45,8 +45,9 @@ introuvable (ordinateur sans pilote graphique : machine virtuelle, bureau à
 distance…), prends la variante `plume-windows-x64-cpu.exe`.
 
 Le modèle par défaut, `parakeet`, est rapide même sans carte graphique : mesuré
-sur 4 cœurs, environ 0,07 s de calcul par seconde de parole, contre plus de 2 s
-pour Whisper `large-v3-turbo`.
+avec `plume.exe` sur 4 cœurs, environ 0,2 s de calcul par seconde de parole,
+contre 1,8 s pour Whisper `large-v3-turbo`. Une dictée de 3 min 45 est prête 2 s
+après l'arrêt.
 
 ## Utilisation
 
@@ -95,7 +96,7 @@ chemin d'un fichier `.bin`.
 
 | | Parakeet (par défaut) | Whisper `large-v3-turbo` |
 |---|---|---|
-| Vitesse sans carte graphique | Environ 14 fois plus rapide que la parole | Plus lent que la parole |
+| Vitesse sans carte graphique | 4 à 5 fois plus rapide que la parole | Presque 2 fois plus lent que la parole |
 | Erreurs (13 phrases françaises lues) | 5,3 % des mots | 6,5 % des mots |
 | Langue | Détectée toute seule, non réglable | Imposée par `langue` |
 | `vocabulaire` | Sans effet | Pris en compte |
