@@ -1,9 +1,10 @@
 # Liaison Rust vers whisper.cpp, qui exécute les modèles Whisper et Parakeet.
 #
-# C'est la crate whisper-rs-sys 0.15.0 (domaine public, « Unlicense »), avec deux
+# C'est la crate whisper-rs-sys 0.15.0 (domaine public, « Unlicense »), avec trois
 # différences : whisper.cpp passe de 1.8.3 à 1.9.6 (sous-module git, première
-# branche à gérer Parakeet) et l'interface de Parakeet est ajoutée. Le Cargo.toml
-# de Plume la substitue à la version publiée ([patch.crates-io]).
+# branche à gérer Parakeet), l'interface de Parakeet est ajoutée, et le moteur est
+# optimisé sous Windows (voir build.rs). Le Cargo.toml de Plume la substitue à la
+# version publiée ([patch.crates-io]).
 [package]
 name = "whisper-rs-sys"
 version = "0.15.0"

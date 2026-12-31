@@ -196,6 +196,17 @@ fn main() {
         println!("cargo:rustc-link-lib=advapi32");
     }
 
+    // Avec le compilateur de Microsoft, la crate cmake remplace les options de
+    // la variante « Release » par les siennes, sans optimisation : le calcul sur
+    // processeur est alors une dizaine de fois plus lent. On les fixe donc ici.
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for variable in ["CMAKE_C_FLAGS", "CMAKE_CXX_FLAGS"] {
+            for variant in ["RELEASE", "RELWITHDEBINFO"] {
+                config.define(format!("{variable}_{variant}"), "/O2 /Ob2 /DNDEBUG");
+            }
+        }
+    }
+
     if cfg!(feature = "coreml") {
         config.define("WHISPER_COREML", "ON");
         config.define("WHISPER_COREML_ALLOW_FALLBACK", "1");
